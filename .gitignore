@@ -16,3 +16,6 @@ work/
 Thumbs.db
 .impeccable/
 .claude/
+.vercel
+.env*
+!.env.example
