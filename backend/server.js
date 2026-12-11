@@ -6,8 +6,9 @@ import {fileURLToPath} from 'node:url';
 import {validate} from './validation.js';
 import {createPdf} from './pdf.js';
 import {lookupDni} from './dni.js';
+import {fichaUrl,verifyFicha,fichaFileName} from './ficha.js';
 
-export function createApp({save=saveToSheets,lookup=lookupDni}={}) {
+export function createApp({save=saveToSheets,lookup=lookupDni,load=loadFromSheets}={}) {
   const app=express();
   app.disable('x-powered-by');
   // En Vercel la app corre detrás de su proxy: así req.protocol, req.ip y la comprobación de origen usan los datos reales del visitante.
@@ -32,11 +33,21 @@ export function createApp({save=saveToSheets,lookup=lookupDni}={}) {
       const data=validate(req.body);
       const id=req.get('Idempotency-Key');
       if(!/^[0-9a-f-]{36}$/i.test(id||'')) return res.status(400).json({error:'Falta el identificador de envío.'});
-      // Preparar el archivo antes de guardar evita un registro incompleto si falla el PDF.
-      const pdf = req.get('Accept') === 'application/pdf' ? await createPdf(data) : null;
+      // Generar la ficha antes de guardar garantiza que el enlace funcionará después.
+      await createPdf(data);
       await save(data,id);
-      if (pdf) return res.type('pdf').attachment('matricula-2027.pdf').send(pdf);
-      res.json({ok:true,id,alumnos:data.estudiantes.length});
+      // El enlace va dentro del mensaje de WhatsApp: el colegio abre la ficha sin que la familia adjunte nada.
+      const base=process.env.PUBLIC_URL||`${req.protocol}://${req.get('host')}`;
+      res.json({ok:true,id,alumnos:data.estudiantes.length,ficha:fichaUrl(base,id)});
+    }catch(e){next(e);}
+  });
+  app.get('/api/ficha/:id/:firma',async(req,res,next)=>{
+    try {
+      if(!verifyFicha(req.params.id,req.params.firma)) return res.status(404).json({error:'El enlace de la ficha no es válido.'});
+      const data=validate(await load(req.params.id.toLowerCase()));
+      const pdf=await createPdf(data);
+      res.set('X-Robots-Tag','noindex, nofollow');
+      res.type('pdf').set('Content-Disposition',`inline; filename="${fichaFileName(data)}"`).send(pdf);
     }catch(e){next(e);}
   });
   // Solo se publica la carpeta public/: el código del servidor, .env y los scripts quedan fuera.
@@ -44,16 +55,27 @@ export function createApp({save=saveToSheets,lookup=lookupDni}={}) {
   app.use((error,_req,res,_next)=>res.status(error.status||500).json({error:error.status?error.message:'No se pudo completar la operación. Intenta nuevamente.'}));
   return app;
 }
-async function saveToSheets(data,id) {
+async function callSheets(payload) {
   if(!process.env.GOOGLE_SCRIPT_URL || !process.env.GOOGLE_SCRIPT_SECRET) {
     const e=new Error('Falta activar la conexión con Google Sheets en el servidor.'); e.status=503; throw e;
   }
+  const response=await fetch(process.env.GOOGLE_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:process.env.GOOGLE_SCRIPT_SECRET,...payload}),signal:AbortSignal.timeout(55000)});
+  if(!response.ok) throw new Error();
+  return response.json();
+}
+async function saveToSheets(data,id) {
   try {
-    const response=await fetch(process.env.GOOGLE_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:process.env.GOOGLE_SCRIPT_SECRET,id,data}),signal:AbortSignal.timeout(55000)});
-    if(!response.ok) throw new Error();
-    const result=await response.json();
+    const result=await callSheets({id,data});
     if(!result.ok) {const e=new Error(result.error||'Google Sheets no confirmó el registro.');e.status=result.status===409?409:502;throw e;}
   } catch(e) { if(e.status) throw e; const err=new Error('Google Sheets no confirmó el envío. Puedes reintentar sin duplicar la solicitud.');err.status=502;throw err; }
+}
+// Lee la solicitud completa guardada en REGISTROS WEB para regenerar la ficha del enlace.
+async function loadFromSheets(id) {
+  let result;
+  try { result=await callSheets({action:'ficha',id}); }
+  catch(e) { if(e.status) throw e; const err=new Error('No se pudo leer la ficha en Google Sheets. Intenta nuevamente.');err.status=502;throw err; }
+  if(!result.ok) {const e=new Error(result.status===404?'No se encontró la matrícula de este enlace.':'No se pudo leer la ficha en Google Sheets.');e.status=result.status===404?404:502;throw e;}
+  return result.data;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
   const port=Number(process.env.PORT)||3000;

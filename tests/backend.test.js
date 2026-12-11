@@ -53,15 +53,46 @@ test('consulta DNI: nombres, dirección ausente, fallos y token solo en Authoriz
     return {ok:true,json:async()=>({dni:'00012345',nombres:'PRUEBA',apellidoPaterno:'APELLIDO'})};
   }});assert.equal(inspected,true);
 });
-test('API: registro confirmado, error real de Google, validación y rutas privadas',async t=>{
+test('API: registro confirmado, enlace firmado a la ficha, error real de Google, validación y rutas privadas',async t=>{
+  process.env.FICHA_SECRET='clave-de-prueba';
+  t.after(()=>{delete process.env.FICHA_SECRET;});
   const received=[];
-  const server=createApp({lookup:async dni=>({dni,nombre:'CONTACTO PRUEBA',direccion:''}),save:async(data,id)=>{received.push({data,id});if(data.correo==='error@example.com'){const e=new Error('Google no confirmó');e.status=502;throw e;}}}).listen(0,'127.0.0.1');
+  const stored=new Map();
+  const server=createApp({
+    lookup:async dni=>({dni,nombre:'CONTACTO PRUEBA',direccion:''}),
+    save:async(data,id)=>{received.push({data,id});if(data.correo==='error@example.com'){const e=new Error('Google no confirmó');e.status=502;throw e;}stored.set(id,data);},
+    load:async id=>{if(!stored.has(id)){const e=new Error('No se encontró la matrícula de este enlace.');e.status=404;throw e;}return stored.get(id);}
+  }).listen(0,'127.0.0.1');
   await new Promise(r=>server.once('listening',r));
   t.after(()=>server.close());
   const base=`http://127.0.0.1:${server.address().port}`;
-  const post=(path,data,headers={})=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':'10000000-0000-4000-8000-000000000001',...headers},body:JSON.stringify(data)});
-  assert.equal((await post('/api/matriculas',sample)).status,200);
+  const id='10000000-0000-4000-8000-000000000001';
+  const post=(path,data,headers={})=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':id,...headers},body:JSON.stringify(data)});
+  const saved=await post('/api/matriculas',sample);
+  assert.equal(saved.status,200);
+  const result=await saved.json();
   assert.equal(received[0].data.estudiantes[0].dni,'00123456');
+  assert.equal(result.ok,true);
+  // El enlace no lleva datos personales: solo el identificador y la firma.
+  assert.match(result.ficha,new RegExp(`^${base}/api/ficha/${id}/[A-Za-z0-9_-]{22}$`));
+  assert.doesNotMatch(result.ficha,/00123456|ESTUDIANTE|prueba@example/);
+  const ficha=await fetch(result.ficha);
+  assert.equal(ficha.status,200);
+  assert.match(ficha.headers.get('content-type'),/application\/pdf/);
+  assert.match(ficha.headers.get('content-disposition'),/^inline; filename="matricula-2027-estudiante-de-prueba\.pdf"$/);
+  assert.equal(ficha.headers.get('cache-control'),'no-store');
+  assert.equal(Buffer.from(await ficha.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+  // Firma alterada, otro identificador con la misma firma o enlace de una matrícula inexistente.
+  const signature=result.ficha.split('/').at(-1);
+  const forged=signature.slice(0,-1)+(signature.at(-1)==='A'?'B':'A');
+  assert.equal((await fetch(`${base}/api/ficha/${id}/${forged}`)).status,404);
+  assert.equal((await fetch(`${base}/api/ficha/20000000-0000-4000-8000-000000000001/${signature}`)).status,404);
+  const {fichaUrl}=await import('../backend/ficha.js');
+  assert.equal((await fetch(fichaUrl(base,'30000000-0000-4000-8000-000000000001'))).status,404);
+  // PUBLIC_URL fija el dominio del enlace (el que abre el colegio desde WhatsApp).
+  process.env.PUBLIC_URL='https://matricula.colegio.example/';
+  try { assert.match((await (await post('/api/matriculas',sample)).json()).ficha,/^https:\/\/matricula\.colegio\.example\/api\/ficha\//); }
+  finally { delete process.env.PUBLIC_URL; }
   assert.equal((await post('/api/matriculas',{...sample,correo:'error@example.com'})).status,502);
   assert.equal((await post('/api/matriculas',{})).status,400);
   assert.equal((await post('/api/dni',{dni:'123'})).status,400);
@@ -71,16 +102,8 @@ test('API: registro confirmado, error real de Google, validación y rutas privad
   const pdf=await post('/api/pdf',sample);
   assert.match(pdf.headers.get('content-type'),/application\/pdf/);
   assert.equal((await pdf.arrayBuffer()).byteLength>1000,true);
-  const savedPdf = await post('/api/matriculas', sample, {Accept: 'application/pdf'});
-  assert.equal(savedPdf.status, 200);
-  assert.match(savedPdf.headers.get('content-type'), /application\/pdf/);
-  const savedBytes = Buffer.from(await savedPdf.arrayBuffer());
-  assert.equal(savedBytes.subarray(0, 5).toString(), '%PDF-');
-  // El adjunto automático por WhatsApp Web ya no existe: la entrega ocurre en el navegador.
-  assert.equal((await fetch(base+'/api/whatsapp/adjuntar',{method:'POST',headers:{'Content-Type':'application/pdf',Origin:base},body:savedBytes})).status,404);
-  const failedPdf = await post('/api/matriculas', {...sample, correo: 'error@example.com'}, {Accept: 'application/pdf'});
-  assert.equal(failedPdf.status, 502);
-  assert.match(failedPdf.headers.get('content-type'), /application\/json/);
+  // No existe adjunto automático en el servidor (Playwright): todo ocurre en el WhatsApp de la familia.
+  assert.equal((await fetch(base+'/api/whatsapp/adjuntar',{method:'POST',headers:{'Content-Type':'application/pdf',Origin:base},body:'%PDF-'})).status,404);
 });
 test('Vercel: api/index.js publica la app y acepta el origen HTTPS detrás del proxy',async t=>{
   // Vercel termina HTTPS en su proxy y la función recibe HTTP con X-Forwarded-Proto: https.

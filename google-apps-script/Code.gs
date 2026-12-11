@@ -11,6 +11,13 @@ function doPost(e) {
     const secret = PropertiesService.getScriptProperties().getProperty('BACKEND_SECRET');
     if (!secret || body.secret !== secret) return reply({ok:false,error:'Acceso no autorizado.'});
     if (!/^[0-9a-f-]{36}$/i.test(body.id || '')) throw new Error('Solicitud inválida.');
+    // Lectura para el enlace de la ficha PDF: solo solicitudes registradas por completo.
+    if (body.action === 'ficha') {
+      const audit = SpreadsheetApp.openById(SHEET_ID).getSheetByName(AUDIT);
+      const id = body.id.toLowerCase();
+      const found = audit ? audit.getDataRange().getValues().find((row,i)=>i>0 && String(row[0]).toLowerCase()===id && row[2]==='COMPLETO') : null;
+      return reply(found ? {ok:true,data:JSON.parse(found[7])} : {ok:false,status:404,error:'No se encontró la matrícula.'});
+    }
     const data = body.data;
     if (!data || !['nuevo','promovido'].includes(data.tipo) || !Array.isArray(data.estudiantes) || !data.estudiantes.length || data.estudiantes.length>50 || !Array.isArray(data.contactos) || !data.contactos.length || data.contactos.length>2) throw new Error('Datos inválidos.');
     const clean = v => /^[=+@-]/.test(String(v || '')) ? "'"+v : String(v || '');

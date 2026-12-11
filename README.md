@@ -10,10 +10,10 @@ Frontend del colegio, servidor Node.js, fichas familiares PDF, consulta de DNI c
 │   ├── index.html
 │   ├── css/
 │   │   ├── estilos.css        Estilos originales (FRONTED FINAL, no modificar)
-│   │   ├── integraciones.css  Formulario, contactos y entrega del PDF
+│   │   ├── integraciones.css  Formulario, contactos y cuadro de WhatsApp
 │   │   └── inicio.css         Portada, pantalla de carga y animaciones
 │   ├── js/
-│   │   ├── inscripcion.js     Formulario, consulta DNI, envío y entrega por WhatsApp
+│   │   ├── inscripcion.js     Formulario, consulta DNI, envío y apertura de WhatsApp
 │   │   └── inicio.js          Pantalla de carga e inclinación 3D de la portada
 │   └── assets/img/            Escudo, fondos e imágenes de la portada (inicio/)
 ├── api/index.js               Entrada de Vercel (expone la app Express como función)
@@ -68,11 +68,17 @@ La [documentación oficial de DNI](https://dniruc.apisperu.com/doc#tag/dni) incl
 
 ## WhatsApp y PDF familiar
 
-**Enviar matrícula** funciona con un solo clic: guarda los datos en Google Sheets y, en cuanto Google confirma el registro, entrega la ficha PDF para enviarla al chat del colegio **+51 901 648 212**. Si Google no confirma el registro, no se entrega la ficha. Todo el envío ocurre en el navegador de la familia, así que funciona igual en `localhost` y publicado en Vercel; el servidor no abre navegadores ni guarda sesiones de WhatsApp.
+**Enviar matrícula** funciona con un solo clic: guarda los datos en Google Sheets y, en cuanto Google confirma el registro, abre WhatsApp en el chat del colegio **+51 901 648 212** con el mensaje ya escrito y el **enlace a la ficha PDF**. La familia solo pulsa **Enviar**. Si Google no confirma el registro, no se abre WhatsApp.
 
-- **Computadora:** la ficha se descarga como `matricula-2027-<nombre-del-alumno>.pdf` y aparece un **cuadro flotante** con las instrucciones («En el chat del colegio, adjunta … (clip › Documento) y pulsa Enviar»), el nombre del archivo y el botón **Enviar a WhatsApp**, que abre el chat del colegio (WhatsApp Web o la aplicación) con el mensaje escrito. Es un enlace normal, así que el navegador no lo bloquea.
-- **Celular o tablet:** se abre directamente el menú **Compartir** del dispositivo con la ficha adjunta. Si el celular exige un toque más, aparece el mismo cuadro flotante con **Enviar a WhatsApp**, que vuelve a abrir el menú Compartir.
-- **Respaldo:** si el dispositivo no puede compartir el archivo, se usa el flujo de computadora. El botón principal (**Enviar a WhatsApp**) vuelve a mostrar el cuadro, y los enlaces **Descargar ficha PDF** y **Abrir chat del colegio** siempre quedan visibles bajo el formulario.
+Ninguna página web puede adjuntar un archivo dentro de WhatsApp (los enlaces de WhatsApp solo llevan texto), y la automatización con Playwright solo funcionaría en la computadora que ejecuta el servidor, no en el celular de la familia. Por eso la ficha viaja como enlace: el colegio la abre desde el chat.
+
+- **Computadora:** la pestaña se abre en el mismo clic (así el navegador no la bloquea) y, al guardar, pasa a WhatsApp Web (`web.whatsapp.com/send`) con el chat y el mensaje. El cuadro flotante ofrece **Abrir WhatsApp**, **Ver ficha PDF** y abrir en WhatsApp de escritorio.
+- **Celular o tablet:** al guardar se abre la aplicación de WhatsApp (`wa.me`) en el chat del colegio con el mensaje. Si no se abrió, el cuadro flotante tiene **Abrir WhatsApp**.
+- **Respaldo:** si el navegador bloquea la pestaña, el cuadro flotante pide pulsar **Abrir WhatsApp**. Los enlaces **Ver ficha PDF** y **Abrir chat del colegio** siempre quedan visibles bajo el formulario, y el botón principal pasa a **Abrir WhatsApp**.
+
+**Enlace de la ficha.** `/api/ficha/<id>/<firma>` solo contiene el identificador de la solicitud y una firma HMAC de 128 bits: no lleva datos personales y no se puede adivinar ni fabricar sin la clave del servidor (`FICHA_SECRET` o, si no existe, una clave derivada de `GOOGLE_SCRIPT_SECRET`). Al abrirlo, el servidor pide la solicitud a Apps Script (acción `ficha`, protegida con la misma clave, solo registros en estado `COMPLETO`) y genera el PDF en ese momento; no se guardan archivos. Configura `PUBLIC_URL` con la dirección pública del portal para que el enlace use ese dominio. En `localhost` el enlace apunta a `localhost`, así que el colegio solo podrá abrirlo cuando el portal esté publicado.
+
+> Al actualizar `google-apps-script/Code.gs` hay que publicar una **versión nueva** de la implementación (Implementar → Administrar implementaciones → Editar → Nueva versión) para que el enlace de la ficha funcione.
 
 WhatsApp nunca envía nada solo: el mensaje sale únicamente cuando la familia pulsa **Enviar**. Si después de enviar se edita el formulario, el botón vuelve a **Enviar matrícula** y el siguiente envío es una solicitud nueva.
 
@@ -90,7 +96,7 @@ El portal se publica en **Vercel** y se enlaza desde la landing de WordPress con
 - `public/` lo sirve la CDN de Vercel y `/api/*` lo atiende la función `api/index.js`, que usa la misma app Express que `npm start`.
 - `vercel.json` repite en las páginas estáticas los encabezados de seguridad que `helmet` aplica a la API.
 - En Vercel, la app confía en el proxy de Vercel (`trust proxy`) para que la comprobación de origen y los límites por IP vean al visitante real. En otro alojamiento detrás de un proxy, ajusta `trust proxy` según la topología antes de abrir el tráfico.
-- Las variables `GOOGLE_SCRIPT_URL`, `GOOGLE_SCRIPT_SECRET` y `APISPERU_TOKEN` se cargan en **Vercel → Settings → Environment Variables**, nunca en el repositorio.
+- Las variables `GOOGLE_SCRIPT_URL`, `GOOGLE_SCRIPT_SECRET`, `APISPERU_TOKEN` y `PUBLIC_URL` se cargan en **Vercel → Settings → Environment Variables**, nunca en el repositorio.
 
 Antes de recibir datos reales, revisar los permisos del Sheet: contiene DNI y datos de menores y sus contactos. Mantener acceso solo para las personas autorizadas del colegio. No registrar cuerpos de solicitudes ni claves en los logs. El servidor limita solicitudes y solo publica la carpeta `public/`; el código del servidor, los scripts y `.env` no son accesibles como archivos estáticos.
 

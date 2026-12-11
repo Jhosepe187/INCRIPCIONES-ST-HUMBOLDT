@@ -115,12 +115,9 @@ footer .link{color:#fff;font-weight:500;font-size:inherit;opacity:.85}
 #whatsapp .route{color:#0b6b35}
 #whatsapp-help{margin:10px 0 0;font-size:16px}
 #whatsapp-help b{color:var(--ink)}
-.whatsapp-file{display:flex;align-items:center;gap:10px;margin:16px 0 20px;padding:12px 14px;border-radius:12px;background:#f3f8ff;border:1px solid #dbe5ee;color:var(--ink)!important;font-size:14px;font-weight:600;overflow-wrap:anywhere}
-.whatsapp-file svg{flex:none;width:20px;height:20px;color:var(--blue)}
-.whatsapp-send{background:#0b6b35;text-decoration:none}
+.whatsapp-send{margin-top:18px;background:#0b6b35;text-decoration:none}
 .whatsapp-send[hidden]{display:none}
 @media(hover:hover) and (pointer:fine){.whatsapp-send:hover{background:#085a2c}}
 .whatsapp-send:focus-visible{outline:3px solid #f7ba22;outline-offset:3px}
 .whatsapp-again{margin:14px 0 0;text-align:center;font-size:14px}
 .whatsapp-again a{color:#0754b0;font-weight:650}
-dialog[open] .whatsapp-file{animation:rise 420ms 160ms var(--ease) backwards}

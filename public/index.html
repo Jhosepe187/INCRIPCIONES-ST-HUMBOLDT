@@ -72,10 +72,10 @@
         <div class="grid"><label>Correo electrónico<input name="correo" type="email" required autocomplete="email"></label><label>Ocupación (opcional)<input name="ocupacion"></label><label id="address-field" class="wide" hidden>Dirección actual<input name="direccion" autocomplete="street-address" disabled maxlength="200"><small>Ingresa la dirección actual del domicilio para completar la ficha.</small></label></div>
       </section>
       <div class="consent"><label class="check"><input type="checkbox" name="consentimiento" required><span>He leído y autorizo el tratamiento de mis datos personales y los de los estudiantes, conforme a la <button type="button" class="link" data-open="privacy">Ley N.° 29733, Ley de Protección de Datos Personales</button>.</span></label></div>
-      <div class="action-area"><p>Envía la matrícula para registrarla en el colegio y compartir la ficha PDF por WhatsApp.</p><div class="actions">
+      <div class="action-area"><p>Envía la matrícula: se registra en el colegio y se abre WhatsApp con la ficha PDF lista para enviar.</p><div class="actions">
         <button class="sheets raised" type="submit"><svg><use href="#sheet"/></svg><span id="submit-label">Enviar matrícula</span></button>
       </div><p id="status" role="status"></p></div>
-      <div id="delivery" hidden><a id="pdf-download" download="matricula-2027.pdf">Descargar ficha PDF</a> · <a id="whatsapp-chat" target="_blank" rel="noopener">Abrir chat del colegio</a></div>
+      <div id="delivery" hidden><a id="pdf-link" target="_blank" rel="noopener">Ver ficha PDF</a> · <a id="whatsapp-chat" target="_blank" rel="noopener">Abrir chat del colegio</a></div>
     </form>
   </section>
 </main>
@@ -95,7 +95,7 @@
       <li><b>Veracidad.</b> Declaras ser madre, padre o apoderado/a del estudiante, o contar con su autorización, y que los datos ingresados son verdaderos y completos.</li>
       <li><b>El registro no garantiza la vacante.</b> El envío registra tu solicitud. La vacante y la matrícula se confirman por los canales oficiales del colegio.</li>
       <li><b>Montos referenciales.</b> Los importes de la ficha PDF son referenciales y no son un comprobante de pago. Confírmalos con el colegio antes de pagar.</li>
-      <li><b>Envío por WhatsApp.</b> El portal te entrega la ficha PDF para que la envíes al chat del colegio: en el celular se abre el menú «Compartir» y en la computadora se descarga la ficha y se abre el chat. El mensaje solo se envía cuando tú pulsas «Enviar» en WhatsApp.</li>
+      <li><b>Envío por WhatsApp.</b> Al enviar la matrícula se abre WhatsApp en el chat del colegio con un mensaje que incluye el enlace a tu ficha PDF. El mensaje solo se envía cuando tú pulsas «Enviar» en WhatsApp.</li>
       <li><b>Datos personales.</b> Tus datos y los de los estudiantes se tratan según la <button type="button" class="link" data-open="privacy">Ley N.° 29733, Ley de Protección de Datos Personales</button>. En el formulario se te pedirá tu autorización expresa.</li>
       <li><b>Uso adecuado.</b> No ingreses datos de otras personas sin su autorización ni intentes alterar el funcionamiento del portal.</li>
       <li><b>Cambios.</b> El colegio puede actualizar estos términos. La versión vigente es siempre la publicada en este portal.</li>
@@ -123,10 +123,8 @@
   <button class="close" aria-label="Cerrar">×</button><div class="dialog-icon"><svg><use href="#chat"/></svg></div><p class="route">Matrícula guardada</p>
   <h2 id="whatsapp-title">Envía la ficha por WhatsApp</h2>
   <p id="whatsapp-help"></p>
-  <p class="whatsapp-file"><svg><use href="#sheet"/></svg><span id="whatsapp-file"></span></p>
-  <a id="whatsapp-open" class="continue whatsapp-send" target="_blank" rel="noopener">Enviar a WhatsApp <svg><use href="#arrow"/></svg></a>
-  <button id="whatsapp-share" class="continue whatsapp-send" type="button" hidden>Enviar a WhatsApp <svg><use href="#arrow"/></svg></button>
-  <p class="whatsapp-again"><a id="whatsapp-download">Descargar la ficha de nuevo</a></p>
+  <a id="whatsapp-open" class="continue whatsapp-send" target="_blank" rel="noopener">Abrir WhatsApp <svg><use href="#arrow"/></svg></a>
+  <p class="whatsapp-again"><a id="whatsapp-pdf" target="_blank" rel="noopener">Ver ficha PDF</a><span id="whatsapp-app-wrap"> · <a id="whatsapp-app">Abrir en WhatsApp de escritorio</a></span></p>
 </form></dialog>
 <template id="student-template"><fieldset class="section"><legend></legend><div class="grid">
 <label class="wide">Apellidos y nombres<input data-key="nombre" required></label><label>DNI<input data-key="dni" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" title="Ingresa los 8 dígitos del DNI" required></label>

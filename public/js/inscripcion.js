@@ -255,35 +255,60 @@ async function request(path, data, headers = {}) {
   return response;
 }
 // ---- Entrega de la ficha por WhatsApp ----
-// Todo ocurre en el navegador del usuario, así funciona igual en localhost y en Vercel:
-// - Celular o tablet con «compartir archivos»: se abre el menú del dispositivo con el PDF adjunto.
-// - Computadora (o sin «compartir archivos»): se descarga el PDF y un cuadro flotante
-//   explica cómo adjuntarlo y ofrece el botón que abre el chat del colegio.
-// WhatsApp nunca envía nada solo: el usuario confirma el envío en su aplicación.
+// Un solo clic en «Enviar matrícula»:
+// 1. Se guarda la matrícula en Google Sheets.
+// 2. El servidor devuelve un enlace firmado a la ficha PDF (sin datos personales en la URL).
+// 3. Se abre WhatsApp en el chat del colegio con el mensaje y el enlace a la ficha ya escritos:
+//    la familia solo pulsa Enviar. Ninguna web puede adjuntar archivos dentro de WhatsApp,
+//    por eso la ficha viaja como enlace y el colegio la abre desde el chat.
+// En computadora la pestaña se abre en el mismo clic (antes de esperar a Google) para que el
+// navegador no la bloquee; en celular se abre la aplicación de WhatsApp al terminar de guardar.
+// WhatsApp nunca envía nada solo: el mensaje sale cuando la familia pulsa Enviar.
+const SCHOOL_PHONE = '51901648212';
 const SCHOOL_PHONE_LABEL = '+51 901 648 212';
-const WHATSAPP_MESSAGE = 'Hola, adjunto la ficha de matrícula 2027 con los datos completos.';
-const WHATSAPP_CHAT_URL = 'https://wa.me/51901648212?text=' + encodeURIComponent(WHATSAPP_MESSAGE);
 const LABEL_SUBMIT = 'Enviar matrícula';
-const LABEL_SEND = 'Enviar a WhatsApp';
+const LABEL_SEND = 'Abrir WhatsApp';
 const whatsappDialog = $('#whatsapp');
 
 // Datos en memoria: nunca guardar DNI o contactos en localStorage.
-let submission = null;
-let delivery = null; // {file, url, mode: 'share' | 'chat', downloaded}
+let submission = null; // {fingerprint, id, ficha}
+let delivery = null; // {message, url}
 let busy = false;
 
-function pdfFileName(data) {
-  const name = (data.estudiantes[0]?.nombre || '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  return `matricula-2027${name ? '-' + name : ''}.pdf`;
+const touchDevice = () => Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+// En celular se navega en la misma pestaña: así se abre la aplicación de WhatsApp.
+function navigateTo(url) { window.location.href = url; }
+
+function whatsappMessage(data, ficha) {
+  const alumnos = data.estudiantes.map(s => `${s.nombre} (${s.grado} ${s.nivel})`);
+  const lista = alumnos.length > 1 ? `${alumnos.slice(0, -1).join(', ')} y ${alumnos.at(-1)}` : alumnos[0];
+  return `Hola, envío la ficha de matrícula 2027 de ${lista}.\nFicha PDF: ${ficha}`;
 }
-function showDelivery(message) {
-  $('#submit-label').textContent = LABEL_SEND;
-  $('#status').textContent = `Matrícula guardada. ${message}`;
+// Computadora: WhatsApp Web abre directo el chat. Celular: wa.me abre la aplicación.
+function chatUrl(message) {
+  const text = encodeURIComponent(message);
+  return touchDevice()
+    ? `https://wa.me/${SCHOOL_PHONE}?text=${text}`
+    : `https://web.whatsapp.com/send?phone=${SCHOOL_PHONE}&text=${text}`;
 }
+
+// Abre la pestaña de WhatsApp dentro del clic; se dirige al chat cuando Google confirma.
+function openPendingTab() {
+  if (touchDevice()) return null;
+  const tab = window.open('', '_blank');
+  if (!tab) return null;
+  try {
+    tab.document.title = 'Abriendo WhatsApp…';
+    tab.document.body.style.cssText = 'font:16px/1.5 system-ui,sans-serif;padding:2rem;color:#353292';
+    tab.document.body.textContent = 'Guardando la matrícula y abriendo el chat del colegio en WhatsApp…';
+  } catch { /* la pestaña sigue sirviendo aunque no se pueda escribir el aviso */ }
+  return tab;
+}
+function closeTab(tab) {
+  try { tab?.close(); } catch { /* ya estaba cerrada */ }
+}
+
 function resetDelivery() {
-  if (delivery) URL.revokeObjectURL(delivery.url);
   delivery = null;
   if (whatsappDialog.open) whatsappDialog.close();
   $('#delivery').hidden = true;
@@ -293,118 +318,87 @@ function resetDelivery() {
 $('#enrollment').addEventListener('input', resetDelivery);
 $('#enrollment').addEventListener('change', resetDelivery);
 
-function prepareDelivery(pdf, fileName) {
-  if (delivery) URL.revokeObjectURL(delivery.url);
-  const file = new File([pdf], fileName, {type: 'application/pdf'});
-  // En computadoras se prefiere descargar + chat: el menú «compartir» de escritorio
-  // no siempre ofrece WhatsApp y confunde más de lo que ayuda.
-  const touchDevice = window.matchMedia?.('(pointer: coarse)').matches;
-  const canShare = touchDevice && typeof navigator.share === 'function' && navigator.canShare?.({files: [file]});
-  delivery = {file, url: URL.createObjectURL(file), mode: canShare ? 'share' : 'chat', downloaded: false};
-  for (const link of [$('#pdf-download'), $('#whatsapp-download')]) {
-    link.href = delivery.url;
-    link.download = fileName;
-  }
-  $('#whatsapp-chat').href = WHATSAPP_CHAT_URL;
-  $('#whatsapp-open').href = WHATSAPP_CHAT_URL;
-  $('#whatsapp-file').textContent = fileName;
+function prepareDelivery(data, ficha) {
+  const message = whatsappMessage(data, ficha);
+  delivery = {message, url: chatUrl(message)};
+  for (const link of [$('#whatsapp-chat'), $('#whatsapp-open')]) link.href = delivery.url;
+  $('#whatsapp-app').href = `whatsapp://send?phone=${SCHOOL_PHONE}&text=${encodeURIComponent(message)}`;
+  // En celular wa.me ya abre la aplicación; en computadora se ofrece WhatsApp de escritorio.
+  $('#whatsapp-app-wrap').hidden = touchDevice();
+  for (const link of [$('#pdf-link'), $('#whatsapp-pdf')]) link.href = ficha;
   $('#delivery').hidden = false;
+  $('#submit-label').textContent = LABEL_SEND;
 }
 
-function downloadOnce() {
-  if (delivery.downloaded) return;
-  $('#pdf-download').click();
-  delivery.downloaded = true;
+// Devuelve true si WhatsApp se abrió (o se está abriendo) sin otro toque.
+function openWhatsApp(tab) {
+  if (tab && !tab.closed) {
+    tab.opener = null;
+    tab.location.href = delivery.url;
+    return true;
+  }
+  if (touchDevice()) {
+    navigateTo(delivery.url);
+    return true;
+  }
+  return false;
 }
 
-// Cuadro flotante con las instrucciones y el botón de WhatsApp.
-function openSendDialog() {
-  const share = delivery.mode === 'share';
-  $('#whatsapp-open').hidden = share;
-  $('#whatsapp-share').hidden = !share;
-  $('#whatsapp-help').textContent = share
-    ? `Pulsa Enviar a WhatsApp, elige el chat del colegio (${SCHOOL_PHONE_LABEL}) y confirma el envío.`
-    : `La ficha ya se descargó. En el chat del colegio, adjunta «${delivery.file.name}» (clip › Documento) y pulsa Enviar.`;
+function showSendDialog(opened) {
+  $('#whatsapp-help').textContent = opened
+    ? `Se abrió WhatsApp con el chat del colegio (${SCHOOL_PHONE_LABEL}), el mensaje y el enlace a la ficha PDF. Solo pulsa Enviar. Si no se abrió, pulsa Abrir WhatsApp.`
+    : `Pulsa Abrir WhatsApp: se abrirá el chat del colegio (${SCHOOL_PHONE_LABEL}) con el mensaje y el enlace a la ficha PDF. Solo tendrás que pulsar Enviar.`;
   if (!whatsappDialog.open) whatsappDialog.showModal();
-}
-
-// Devuelve 'shared', 'aborted' (el usuario cerró el menú), 'blocked' (falta un toque) o 'failed'.
-async function shareFile() {
-  try {
-    await navigator.share({files: [delivery.file], title: 'Ficha de matrícula 2027', text: WHATSAPP_MESSAGE});
-    return 'shared';
-  } catch (error) {
-    if (error.name === 'AbortError') return 'aborted';
-    if (error.name === 'NotAllowedError') return 'blocked';
-    return 'failed';
-  }
-}
-
-// Se llama justo después de guardar: intenta compartir y, si no se puede, abre el cuadro flotante.
-async function deliver() {
-  if (delivery.mode === 'share') {
-    const result = await shareFile();
-    if (result === 'shared') return showDelivery('Confirma el envío de la ficha en WhatsApp.');
-    if (result === 'failed') delivery.mode = 'chat';
-  }
-  if (delivery.mode === 'chat') downloadOnce();
-  openSendDialog();
-  showDelivery('Envía la ficha por WhatsApp para terminar.');
+  $('#status').textContent = opened
+    ? 'Matrícula guardada. Pulsa Enviar en WhatsApp para entregar la ficha al colegio.'
+    : 'Matrícula guardada. Pulsa Abrir WhatsApp y luego Enviar para entregar la ficha al colegio.';
 }
 
 $('#whatsapp-open').addEventListener('click', () => {
-  // Es un enlace normal: el navegador abre el chat en otra pestaña sin bloquearlo.
+  // Es un enlace normal: el navegador abre el chat sin bloquearlo.
   whatsappDialog.close();
-  showDelivery(`Se abrió el chat del colegio. Adjunta «${delivery.file.name}» y pulsa Enviar.`);
-});
-$('#whatsapp-share').addEventListener('click', async () => {
-  const result = await shareFile();
-  if (result === 'shared') {
-    whatsappDialog.close();
-    showDelivery('Confirma el envío de la ficha en WhatsApp.');
-  } else if (result === 'failed') {
-    // El dispositivo no pudo compartir el archivo: se descarga y se ofrece el chat.
-    delivery.mode = 'chat';
-    downloadOnce();
-    openSendDialog();
-  }
+  $('#status').textContent = 'Matrícula guardada. Pulsa Enviar en WhatsApp para entregar la ficha al colegio.';
 });
 
 $('#enrollment').onsubmit = async event => {
   event.preventDefault();
   if (busy) return;
   if (delivery) {
-    openSendDialog();
+    // Ya está guardada: el botón principal vuelve a abrir el chat del colegio.
+    if (touchDevice()) navigateTo(delivery.url);
+    else window.open(delivery.url, '_blank', 'noopener');
+    showSendDialog(true);
     return;
   }
   $('#status').textContent = '';
   if (!validateForm()) return;
   busy = true;
   let controlsLocked = false;
+  // Debe abrirse antes de cualquier espera para que el navegador no la bloquee.
+  const tab = openPendingTab();
   try {
     $('#status').textContent = 'Verificando los datos de contacto…';
     $('#back').disabled = true;
-    if (!await ensureFamily()) return;
+    if (!await ensureFamily()) { closeTab(tab); return; }
     setBusy(true);
     controlsLocked = true;
     const data = readEnrollment();
     const fingerprint = JSON.stringify(data);
     if (submission?.fingerprint !== fingerprint) submission = {fingerprint, id: crypto.randomUUID()};
-    if (!submission.pdf) {
-      $('#status').textContent = 'Guardando matrícula y preparando el PDF…';
-      const response = await request('/api/matriculas', data, {
-        Accept: 'application/pdf',
-        'Idempotency-Key': submission.id
-      });
-      if (!response.headers.get('Content-Type')?.startsWith('application/pdf')) {
-        throw new Error('No se recibió la ficha PDF. Vuelve a pulsar Enviar matrícula.');
+    if (!submission.ficha) {
+      $('#status').textContent = 'Guardando matrícula y preparando WhatsApp…';
+      const response = await request('/api/matriculas', data, {'Idempotency-Key': submission.id});
+      const result = await response.json().catch(() => ({}));
+      if (!result.ok || typeof result.ficha !== 'string' || !/^https?:\/\//.test(result.ficha)) {
+        throw new Error('No se recibió el enlace de la ficha. Vuelve a pulsar Enviar matrícula.');
       }
-      submission.pdf = await response.blob();
+      submission.ficha = result.ficha;
     }
-    // Un solo clic: en cuanto Google Sheets confirma el registro se entrega la ficha.
-    prepareDelivery(submission.pdf, pdfFileName(data));
-    await deliver();
+    // Un solo clic: en cuanto Google Sheets confirma el registro se abre WhatsApp.
+    prepareDelivery(data, submission.ficha);
+    showSendDialog(openWhatsApp(tab));
   } catch (error) {
+    closeTab(tab);
     $('#status').textContent = error.message;
   } finally {
     if (controlsLocked) setBusy(false);

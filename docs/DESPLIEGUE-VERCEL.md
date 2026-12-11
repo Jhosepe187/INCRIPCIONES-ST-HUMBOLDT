@@ -22,6 +22,7 @@ Familia ──► matricula.<dominio>  ──CNAME──►  Vercel
    | `GOOGLE_SCRIPT_URL` | URL `/exec` de la implementación de Apps Script |
    | `GOOGLE_SCRIPT_SECRET` | La misma clave que `BACKEND_SECRET` en el script |
    | `APISPERU_TOKEN` | Token de ApisPerú |
+   | `PUBLIC_URL` | Dirección pública del portal, por ejemplo `https://matricula.<dominio>` (se usa en el enlace de la ficha que llega por WhatsApp) |
    | `NODE_ENV` | `production` |
 
    `PORT` y `HOST` no se usan en Vercel.
@@ -33,9 +34,10 @@ En `https://<proyecto>.vercel.app`:
 
 - [ ] La portada carga con imágenes y tipografía.
 - [ ] Al escribir el DNI de la madre y el del padre se completan sus nombres (ApisPerú).
-- [ ] Una matrícula de prueba aparece en el Google Sheet y se entrega la ficha PDF con el escudo.
-- [ ] En computadora: se descarga la ficha, aparece el cuadro flotante y **Enviar a WhatsApp** abre el chat del colegio.
-- [ ] En celular: **Compartir** ofrece WhatsApp con el PDF adjunto.
+- [ ] Una matrícula de prueba aparece en el Google Sheet.
+- [ ] En computadora: con el mismo clic se abre WhatsApp Web en el chat del colegio con el mensaje y el enlace a la ficha.
+- [ ] En celular: se abre la aplicación de WhatsApp en el chat del colegio con el mensaje y el enlace.
+- [ ] El enlace de la ficha abre el PDF con el escudo (requiere el `Code.gs` actualizado con la acción `ficha`).
 - [ ] `https://<proyecto>.vercel.app/backend/server.js` y `/.env` responden **404** (solo se publica `public/`).
 
 Después de la prueba, borrar la fila de prueba del Sheet y su registro en `REGISTROS WEB`.
@@ -85,7 +87,7 @@ En WordPress basta con un botón o elemento de menú **Matrícula 2027** que apu
 | `vercel.json` | Configuración | Envía `/api/*` a la función, le da hasta 60 s (Google puede tardar), incluye el escudo para el PDF y añade los encabezados de seguridad a las páginas estáticas |
 | `trust proxy` | `backend/server.js` | Solo con `VERCEL` definido: la comprobación de origen y los límites por IP ven al visitante real |
 
-**WhatsApp:** la ficha se entrega desde el navegador de la familia (menú Compartir en celulares, descarga y chat en computadoras). El servidor no automatiza WhatsApp, así que funciona igual en Vercel que en local.
+**WhatsApp:** al guardar, el portal abre el WhatsApp de la familia en el chat del colegio con el mensaje y un enlace firmado a la ficha (`/api/ficha/<id>/<firma>`). Al abrir el enlace, la función lee la solicitud en Google Sheets y genera el PDF. El servidor no automatiza WhatsApp, así que funciona igual en Vercel que en local.
 
 ## Límites conocidos
 
