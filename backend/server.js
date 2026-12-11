@@ -34,8 +34,9 @@ export function createApp({save=saveToSheets,lookup=lookupDni,load=loadFromSheet
       const id=req.get('Idempotency-Key');
       if(!/^[0-9a-f-]{36}$/i.test(id||'')) return res.status(400).json({error:'Falta el identificador de envío.'});
       // Generar la ficha antes de guardar garantiza que el enlace funcionará después.
-      await createPdf(data);
-      await save(data,id);
+      // La misma ficha se archiva en la carpeta privada de Drive del colegio.
+      const pdf=await createPdf(data);
+      await save(data,id,pdf);
       // El enlace va dentro del mensaje de WhatsApp: el colegio abre la ficha sin que la familia adjunte nada.
       const base=process.env.PUBLIC_URL||`${req.protocol}://${req.get('host')}`;
       res.json({ok:true,id,alumnos:data.estudiantes.length,ficha:fichaUrl(base,id)});
@@ -63,9 +64,10 @@ async function callSheets(payload) {
   if(!response.ok) throw new Error();
   return response.json();
 }
-async function saveToSheets(data,id) {
+async function saveToSheets(data,id,pdf) {
   try {
-    const result=await callSheets({id,data});
+    const fileName=fichaFileName(data).replace(/\.pdf$/,`-${id.slice(0,8).toLowerCase()}.pdf`);
+    const result=await callSheets({id,data,...(pdf?{pdf:pdf.toString('base64'),fileName}:{})});
     if(!result.ok) {const e=new Error(result.error||'Google Sheets no confirmó el registro.');e.status=result.status===409?409:502;throw e;}
   } catch(e) { if(e.status) throw e; const err=new Error('Google Sheets no confirmó el envío. Puedes reintentar sin duplicar la solicitud.');err.status=502;throw err; }
 }

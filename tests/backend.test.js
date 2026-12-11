@@ -60,7 +60,7 @@ test('API: registro confirmado, enlace firmado a la ficha, error real de Google,
   const stored=new Map();
   const server=createApp({
     lookup:async dni=>({dni,nombre:'CONTACTO PRUEBA',direccion:''}),
-    save:async(data,id)=>{received.push({data,id});if(data.correo==='error@example.com'){const e=new Error('Google no confirmó');e.status=502;throw e;}stored.set(id,data);},
+    save:async(data,id,pdf)=>{received.push({data,id,pdf});if(data.correo==='error@example.com'){const e=new Error('Google no confirmó');e.status=502;throw e;}stored.set(id,data);},
     load:async id=>{if(!stored.has(id)){const e=new Error('No se encontró la matrícula de este enlace.');e.status=404;throw e;}return stored.get(id);}
   }).listen(0,'127.0.0.1');
   await new Promise(r=>server.once('listening',r));
@@ -72,6 +72,9 @@ test('API: registro confirmado, enlace firmado a la ficha, error real de Google,
   assert.equal(saved.status,200);
   const result=await saved.json();
   assert.equal(received[0].data.estudiantes[0].dni,'00123456');
+  // La ficha viaja con el registro para archivarse en la carpeta privada de Drive.
+  assert.ok(Buffer.isBuffer(received[0].pdf));
+  assert.equal(received[0].pdf.subarray(0,5).toString(),'%PDF-');
   assert.equal(result.ok,true);
   // El enlace no lleva datos personales: solo el identificador y la firma.
   assert.match(result.ficha,new RegExp(`^${base}/api/ficha/${id}/[A-Za-z0-9_-]{22}$`));

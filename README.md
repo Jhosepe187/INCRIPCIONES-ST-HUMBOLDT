@@ -44,7 +44,7 @@ En esta PC también se puede ejecutar `.\scripts\iniciar.ps1` desde PowerShell: 
 ## Conectar el Google Sheet
 
 1. En el archivo https://docs.google.com/spreadsheets/d/1sN5DaUygQIv3lwXmCOyZjHo--saJAkkYYlA-DkXW5iQ/edit abrir **Extensiones → Apps Script**.
-2. Copiar `google-apps-script/Code.gs` al editor. Configurar el manifiesto según `appsscript.json` para usar únicamente el permiso de hojas de cálculo.
+2. Copiar `google-apps-script/Code.gs` al editor. Configurar el manifiesto según `appsscript.json`: permisos de hojas de cálculo y de Drive (este último solo para archivar las fichas PDF en la carpeta privada `FOLDER_ID`).
 3. Generar una clave aleatoria larga (32 bytes o más). Guardarla en **Configuración del proyecto → Propiedades del script**, nombre `BACKEND_SECRET`. Guardar la misma clave en `.env` como `GOOGLE_SCRIPT_SECRET`. Nunca incluirla en el frontend ni en Git.
 4. **Implementar → Nueva implementación → Aplicación web**. Ejecutar como propietario, acceso **Cualquier usuario**. Autorizar el acceso a Google Sheets. El script verifica la clave del servidor antes de acceder al documento y no ofrece lectura pública.
 5. Pegar la URL terminada en `/exec` en `GOOGLE_SCRIPT_URL` de `.env` y reiniciar el servidor. Al cambiar el script, actualizar la implementación a una versión nueva.
@@ -57,6 +57,7 @@ En esta PC también se puede ejecutar `.\scripts\iniciar.ps1` desde PowerShell: 
 - La pestaña `REGISTROS WEB` conserva la solicitud completa en JSON (todos los alumnos, parentescos, DNI, teléfonos, correo, dirección, ocupación), fecha, tipo e identificador. Las notas de los nombres guardan el identificador para recuperar envíos interrumpidos.
 - Se usa un bloqueo para escrituras simultáneas y un identificador para reintentos. Un DNI ya registrado en el mismo grado no se sobrescribe. Los errores o filas agotadas aparecen en el formulario; no se anuncia éxito sin confirmación de Google.
 - Si se agotan las filas preparadas, ampliar la plantilla con su formato antes de volver a enviar.
+- **Archivo de fichas en Drive:** al registrar una matrícula, el servidor envía también la ficha PDF y el script la guarda en la carpeta «FICHAS DE MATRICULA 2027 HUMBOLDT» (`FOLDER_ID`) como `matricula-2027-<alumno>-<id>.pdf`. El enlace del archivo queda en la columna I de `REGISTROS WEB`. La carpeta debe estar **Restringida** (solo el personal del colegio): si está compartida con «cualquier persona con el enlace», el script no guarda la ficha y anota el motivo. Un fallo de Drive nunca impide el registro; la ficha se vuelve a intentar en el siguiente envío de la misma solicitud. El mensaje de WhatsApp no usa Drive: lleva el enlace firmado del portal.
 
 ## Consulta DNI y formulario
 

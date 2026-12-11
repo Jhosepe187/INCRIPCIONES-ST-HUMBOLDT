@@ -2,6 +2,34 @@
 // Propiedades del script: BACKEND_SECRET (misma clave que .env).
 const SHEET_ID = '1sN5DaUygQIv3lwXmCOyZjHo--saJAkkYYlA-DkXW5iQ';
 const AUDIT = 'REGISTROS WEB';
+// Carpeta privada de Drive con las fichas PDF. Debe estar «Restringida»: solo el personal del colegio.
+const FOLDER_ID = '1St3pzdAjdf5ApQUZukUqbNPUw83fqdab';
+const PDF_COLUMN = 9;
+
+// Archiva la ficha PDF en la carpeta privada y anota el enlace en REGISTROS WEB (columna I).
+// Nunca impide el registro: si falla, queda el motivo en la celda y se reintenta en el siguiente envío.
+function archivePdf(log, logRow, body) {
+  if (typeof body.pdf !== 'string' || !body.pdf || body.pdf.length > 7000000) return;
+  const cell = log.getRange(logRow, PDF_COLUMN);
+  if (String(cell.getValue()).indexOf('https://') === 0) return;
+  try {
+    if (log.getRange(1, PDF_COLUMN).getValue() === '') log.getRange(1, PDF_COLUMN).setValue('FICHA PDF (DRIVE)');
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    const access = folder.getSharingAccess();
+    if (access === DriveApp.Access.ANYONE || access === DriveApp.Access.ANYONE_WITH_LINK) {
+      cell.setValue('NO GUARDADA: la carpeta de fichas es pública. Cámbiala a «Restringido».');
+      return;
+    }
+    const bytes = Utilities.base64Decode(body.pdf);
+    if (String.fromCharCode.apply(null, bytes.slice(0, 5)) !== '%PDF-') throw new Error('El archivo no es un PDF.');
+    const name = /^matricula-2027[a-z0-9-]*\.pdf$/.test(body.fileName || '') ? body.fileName : 'matricula-2027-' + body.id.slice(0, 8) + '.pdf';
+    const existing = folder.getFilesByName(name);
+    const file = existing.hasNext() ? existing.next() : folder.createFile(Utilities.newBlob(bytes, 'application/pdf', name));
+    cell.setValue(file.getUrl());
+  } catch (error) {
+    cell.setValue('NO GUARDADA: ' + (error.message || error));
+  }
+}
 
 function doPost(e) {
   let lock;
@@ -27,14 +55,17 @@ function doPost(e) {
     let log = book.getSheetByName(AUDIT);
     if (!log) {
       log = book.insertSheet(AUDIT);
-      log.appendRow(['ID','FECHA','ESTADO','TIPO','CORREO','DIRECCIÓN','OCUPACIÓN','DATOS COMPLETOS JSON']);
+      log.appendRow(['ID','FECHA','ESTADO','TIPO','CORREO','DIRECCIÓN','OCUPACIÓN','DATOS COMPLETOS JSON','FICHA PDF (DRIVE)']);
       log.setFrozenRows(1);
     }
     const records = log.getDataRange().getValues();
     const previous = records.findIndex((row,i)=>i>0 && row[0]===body.id);
     const json = JSON.stringify(data);
     if(previous>=0 && records[previous][7]!==json) return reply({ok:false,status:409,error:'El identificador corresponde a otra solicitud.'});
-    if(previous>=0 && records[previous][2]==='COMPLETO') return reply({ok:true,id:body.id});
+    if(previous>=0 && records[previous][2]==='COMPLETO') {
+      archivePdf(log, previous+1, body);
+      return reply({ok:true,id:body.id});
+    }
     const planned = [];
     const occupied = {};
     for (const s of data.estudiantes) {
@@ -73,6 +104,7 @@ function doPost(e) {
     }
     log.getRange(logRow,3).setValue('COMPLETO');
     SpreadsheetApp.flush();
+    archivePdf(log, logRow, body);
     return reply({ok:true,id:body.id});
   } catch (error) {
     return reply({ok:false,error:error.message||'No se pudo guardar la matrícula.'});
